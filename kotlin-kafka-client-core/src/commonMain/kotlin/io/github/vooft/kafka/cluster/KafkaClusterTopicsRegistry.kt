@@ -8,84 +8,59 @@ import io.github.vooft.kafka.transport.common.ErrorCode.NO_ERROR
 import io.github.vooft.kafka.transport.common.ErrorCode.UNKNOWN_TOPIC_ID
 import io.github.vooft.kafka.transport.common.ErrorCode.UNKNOWN_TOPIC_OR_PARTITION
 import io.github.vooft.kafka.transport.metadata
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlin.time.Clock
-import kotlin.time.Instant
 
 interface KafkaClusterTopicsRegistry {
     suspend fun topicPartitions(topic: KafkaTopic): Map<PartitionIndex, NodeId>
+    suspend fun refresh(topic: KafkaTopic)
 }
 
 fun KafkaClusterTopicsRegistry.forTopic(topic: KafkaTopic): KafkaTopicStateProvider = object : KafkaTopicStateProvider {
     override val topic: KafkaTopic = topic
     override suspend fun topicPartitions(): Map<PartitionIndex, NodeId> = topicPartitions(topic)
+    override suspend fun refresh() = refresh(topic)
 }
 
 class KafkaClusterTopicsRegistryImpl(
     private val connectionPool: KafkaConnectionPool,
 ) : KafkaClusterTopicsRegistry {
 
-    private val topicsState = mutableMapOf<KafkaTopic, MutableStateFlow<TopicState>>()
-    private val topicsStateMutex = Mutex()
+    private val partitionLayouts = mutableMapOf<KafkaTopic, Map<PartitionIndex, NodeId>>()
+    private val partitionLayoutsMutex = Mutex()
 
     // TODO: add background job to refresh
 
     override suspend fun topicPartitions(topic: KafkaTopic): Map<PartitionIndex, NodeId> {
-        val existingFlow = topicsStateMutex.withLock { topicsState[topic] }
-        if (existingFlow != null) {
-            // TODO: check for expiry
-            return existingFlow.value.partitionLayout
-        } else {
-            val existingTopics = topicsStateMutex.withLock { topicsState.keys.toList() }
-            updateMetadata(existingTopics + topic)
-        }
+        // TODO: check for expiry
+        return partitionLayoutsMutex.withLock { partitionLayouts[topic] } ?: updatePartitionLayout(topic)
+    }
 
-        return topicsStateMutex.withLock {
-            // TODO: there is a race condition and sometimes topicState doesn't contain topic
-            topicsState.getValue(topic).value.partitionLayout
+    override suspend fun refresh(topic: KafkaTopic) {
+        updatePartitionLayout(topic)
+    }
+
+    private suspend fun updatePartitionLayout(topic: KafkaTopic): Map<PartitionIndex, NodeId> {
+        // requesting metadata creates a missing topic, but it takes some time until it appears and all partitions have a leader
+        val layout = retryWithBackoff("Fetching metadata for $topic") { fetchPartitionLayout(topic) }
+        partitionLayoutsMutex.withLock { partitionLayouts[topic] = layout }
+        return layout
+    }
+
+    private suspend fun fetchPartitionLayout(topic: KafkaTopic): Map<PartitionIndex, NodeId>? {
+        val metadata = connectionPool.acquire().metadata(listOf(topic)).topics.single()
+        return when (metadata.errorCode) {
+            NO_ERROR -> metadata.partitions
+                .associateBy({ it.partition }, { it.leader })
+                .takeIf { layout -> layout.isNotEmpty() && layout.values.none { it == NO_LEADER } }
+
+            UNKNOWN_TOPIC_ID, UNKNOWN_TOPIC_OR_PARTITION, LEADER_NOT_AVAILABLE -> null
+
+            else -> error("Failed to fetch topic metadata for $topic with error code ${metadata.errorCode}")
         }
     }
 
-    private suspend fun updateMetadata(topics: Collection<KafkaTopic>) {
-        val newMetadata = refreshMetadata(topics)
-        for ((topic, metadata) in newMetadata) {
-            topicsStateMutex.withLock {
-                topicsState.getOrPut(topic) { MutableStateFlow(metadata) }.value = metadata
-            }
-        }
-    }
-
-    private suspend fun refreshMetadata(topics: Collection<KafkaTopic>): Map<KafkaTopic, TopicState> {
-        val connection = connectionPool.acquire()
-
-        val now = Clock.System.now()
-
-        val response = connection.metadata(topics)
-        return buildMap {
-            for (topic in response.topics) {
-                when (topic.errorCode) {
-                    NO_ERROR -> topicsStateMutex.withLock {
-                        put(
-                            topic.topic, TopicState(
-                                updated = now,
-                                partitionLayout = topic.partitions.associateBy({ it.partition }, { it.leader })
-                            )
-                        )
-                    }
-
-                    UNKNOWN_TOPIC_ID, UNKNOWN_TOPIC_OR_PARTITION -> {
-                        // TODO: fail?
-                    }
-
-                    LEADER_NOT_AVAILABLE -> putAll(refreshMetadata(topics)) // TODO: retry properly
-
-                    else -> error("Failed to fetch topic metadata for ${topic.topic} with error code ${topic.errorCode}")
-                }
-            }
-        }
+    companion object {
+        private val NO_LEADER = NodeId(-1)
     }
 }
-
-private data class TopicState(val updated: Instant, val partitionLayout: Map<PartitionIndex, NodeId>)

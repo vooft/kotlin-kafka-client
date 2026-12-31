@@ -26,7 +26,7 @@ class KafkaDynamicNodesListConnectionPool(
     override suspend fun acquire(nodeId: NodeId?): KafkaConnection {
         // remove closed connections first
         connectionsMutex.withLock {
-            val closed = connections.filterValues { !it.isClosed }
+            val closed = connections.filterValues { it.isClosed }
             closed.keys.forEach { connections.remove(it) }
         }
 

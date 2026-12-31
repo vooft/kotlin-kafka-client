@@ -12,7 +12,6 @@ import kotlinx.io.readByteArray
 import kotlinx.serialization.DeserializationStrategy
 import kotlinx.serialization.SerializationStrategy
 import kotlinx.serialization.serializer
-import kotlin.coroutines.cancellation.CancellationException
 
 suspend inline fun <reified Rq : KafkaRequest, reified Rs : KafkaResponse> KafkaConnection.sendRequest(request: Rq): Rs =
     sendRequest(request, serializer<Rq>(), serializer<Rs>())
@@ -22,32 +21,25 @@ suspend fun <Rq : KafkaRequest, Rs : KafkaResponse> KafkaConnection.sendRequest(
     requestSerializer: SerializationStrategy<Rq>,
     responseDeserializer: DeserializationStrategy<Rs>
 ): Rs {
-    require(!isClosed) { "Socket is closed" }
+    val requestHeader = request.nextHeader()
+    val requestBuf = Buffer().apply {
+        encode(requestHeader)
+        encode(requestSerializer, request)
+    }
 
-    try {
-        val requestBuf = Buffer().apply {
-            val header = request.nextHeader()
-
-            encode(header)
-            encode(requestSerializer, request)
+    return exchange(requestBuf.withSize()).run {
+        // TODO: use version from the header to determine which one to deserialize
+        val responseHeader = decode<KafkaResponseHeader>()
+        check(responseHeader.correlationId == requestHeader.correlationId) {
+            "Unexpected correlation id: expected ${requestHeader.correlationId}, received ${responseHeader.correlationId}"
         }
 
-        writeMessage(requestBuf.withSize())
+        val result = decode(responseDeserializer)
 
-        return readMessage().run {
-            val header = decode<KafkaResponseHeader>()
-            // TODO: use version from the header to determine which one to deserialize
+        val remaining = readByteArray()
+        require(remaining.isEmpty()) { "Buffer is not empty: ${remaining.toHexString()}" }
 
-            val result = decode(responseDeserializer)
-
-            val remaining = readByteArray()
-            require(remaining.isEmpty()) { "Buffer is not empty: ${remaining.toHexString()}" }
-
-            result
-        }
-    } catch (e: CancellationException) {
-        close()
-        throw e
+        result
     }
 }
 

@@ -3,6 +3,7 @@ package io.github.vooft.kafka.transport.ktor
 import io.github.oshai.kotlinlogging.KotlinLogging
 import io.github.vooft.kafka.transport.KafkaConnection
 import io.github.vooft.kafka.transport.KafkaTransport
+import io.github.vooft.kafka.transport.SequentialKafkaConnection
 import io.ktor.network.selector.SelectorManager
 import io.ktor.network.sockets.Socket
 import io.ktor.network.sockets.aSocket
@@ -13,15 +14,19 @@ import io.ktor.network.sockets.openWriteChannel
 import io.ktor.utils.io.readFully
 import io.ktor.utils.io.readInt
 import io.ktor.utils.io.writeFully
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.io.Buffer
 import kotlinx.io.Source
 import kotlinx.io.readByteArray
 
-class KtorKafkaTransport : KafkaTransport {
+class KtorKafkaTransport(selectorDispatcher: CoroutineDispatcher = Dispatchers.IO) : KafkaTransport {
 
-    private val selectorManager by lazy { SelectorManager() }
+    // selector blocks a thread for as long as it is open, so it must not run on the Default dispatcher
+    private val selectorManager = SelectorManager(selectorDispatcher)
 
     private val connectionsMutex = Mutex()
     private val connections = mutableListOf<KafkaConnection>()
@@ -39,42 +44,39 @@ class KtorKafkaTransport : KafkaTransport {
                 connection.close()
             }
         }
+
+        selectorManager.close()
     }
 }
 
-private class KtorKafkaConnection(private val socket: Socket) : KafkaConnection {
+private class KtorKafkaConnection(private val socket: Socket) : SequentialKafkaConnection() {
 
     private val writeChannel = socket.openWriteChannel()
-    private val writeChannelMutex = Mutex()
 
     private val readChannel = socket.openReadChannel()
-    private val readChannelMutex = Mutex()
 
-    override val isClosed: Boolean get() = socket.isClosed
+    // when the broker closes the connection, only the read channel is closed, socket itself stays open
+    override val isClosed: Boolean get() = socket.isClosed || readChannel.isClosedForRead
 
     override suspend fun writeMessage(source: Source) {
-        writeChannelMutex.withLock {
-            logger.trace { "Writing message" }
-            writeChannel.writeFully(source.readByteArray())
-            logger.trace { "Message written, flushing" }
-            writeChannel.flush()
-            logger.trace { "Flushed" }
-        }
+        logger.trace { "Writing message" }
+        writeChannel.writeFully(source.readByteArray())
+        logger.trace { "Message written, flushing" }
+        writeChannel.flush()
+        logger.trace { "Flushed" }
     }
 
     override suspend fun readMessage(): Source {
-        readChannelMutex.withLock {
-            logger.trace { "Reading message" }
+        logger.trace { "Reading message" }
 
-            val size = readChannel.readInt()
-            logger.trace { "Reading message with size: $size"}
+        val size = readChannel.readInt()
+        logger.trace { "Reading message with size: $size"}
 
-            val dst = ByteArray(size)
-            readChannel.readFully(dst, 0, size)
+        val dst = ByteArray(size)
+        readChannel.readFully(dst, 0, size)
 
-            logger.trace { "Read message with size: $size" }
-            return Buffer().apply { write(dst) }
-        }
+        logger.trace { "Read message with size: $size" }
+        return Buffer().apply { write(dst) }
     }
 
     override suspend fun close() {

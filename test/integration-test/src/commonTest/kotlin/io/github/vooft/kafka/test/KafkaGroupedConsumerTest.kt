@@ -7,6 +7,7 @@ import io.github.vooft.kafka.common.types.KafkaTopic
 import io.github.vooft.kafka.consumer.KafkaRecord
 import io.github.vooft.kafka.consumer.KafkaTopicConsumer
 import io.github.vooft.kafka.producer.send
+import io.github.vooft.kafka.transport.common.ErrorCode
 import io.kotest.assertions.withClue
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.CoroutineStart
@@ -32,7 +33,7 @@ class KafkaGroupedConsumerTest {
     @BeforeTest
     fun setUp() = runIntegrationTest {
         val producer = cluster.createProducer(topic)
-        values.forEach { producer.send(it, it) }
+        values.forEach { producer.send(it, it).errorCode shouldBe ErrorCode.NO_ERROR }
     }
 
     @AfterTest
