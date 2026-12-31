@@ -23,16 +23,27 @@ class ConsumerGroupOffsetProvider(
 
     // TODO: add caching for offsets
 
-    override suspend fun currentOffset(partition: PartitionIndex): PartitionOffset {
+    override suspend fun currentOffset(partition: PartitionIndex): PartitionOffset? {
         logger.info { "$groupId: Requesting offset for partition $partition" }
 
         val membership = groupMembershipProvider.membership()
         val response = connectionPool.acquire(membership.coordinatorNodeId).fetchOffset(groupId, topic, listOf(partition))
 
-        return response.topics.singleOrNull()?.partitions?.singleOrNull()?.offset ?: PartitionOffset(-1)
+        val partitionOffset = response.topics.single().partitions.single()
+        if (partitionOffset.errorCode.isRetriable) {
+            logger.warn { "$groupId: Offset for partition $partition is not available: ${partitionOffset.errorCode}" }
+            return null
+        }
+
+        // when group has no committed offset, there is no error and offset is -1
+        check(partitionOffset.errorCode == ErrorCode.NO_ERROR) {
+            "Error fetching offset for partition $partition: ${partitionOffset.errorCode}"
+        }
+
+        return partitionOffset.offset
     }
 
-    override suspend fun commitOffset(partition: PartitionIndex, offset: PartitionOffset) {
+    override suspend fun commitOffset(partition: PartitionIndex, offset: PartitionOffset): Boolean {
         logger.info { "$groupId: Committing offset for partition $partition: $offset" }
 
         val membership = groupMembershipProvider.membership()
@@ -45,11 +56,23 @@ class ConsumerGroupOffsetProvider(
         )
 
         val errorCode = response.topics.single().partitions.single().errorCode
-        require(errorCode == ErrorCode.NO_ERROR) { "Error committing offset for partition $partition: $errorCode" }
+        if (errorCode.isRetriable || errorCode in REBALANCE_ERRORS) {
+            logger.warn { "$groupId: Offset for partition $partition was not committed: $errorCode" }
+            return false
+        }
+
+        check(errorCode == ErrorCode.NO_ERROR) { "Error committing offset for partition $partition: $errorCode" }
+        return true
     }
 
     companion object {
         private val logger = KotlinLogging.logger {  }
+
+        private val REBALANCE_ERRORS = setOf(
+            ErrorCode.REBALANCE_IN_PROGRESS,
+            ErrorCode.ILLEGAL_GENERATION,
+            ErrorCode.UNKNOWN_MEMBER_ID
+        )
     }
 }
 

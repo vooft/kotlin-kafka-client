@@ -50,6 +50,7 @@ kotlin {
         }
 
         commonTest.dependencies {
+            implementation(libs.kotlinx.serialization.core)
             implementation(libs.kotlinx.io.core)
             implementation(libs.kotlinx.coroutines.core)
             implementation(libs.kotlinx.coroutines.test)

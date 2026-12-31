@@ -11,8 +11,15 @@ interface ConsumerOffsetProvider {
     val topic: KafkaTopic
     val groupId: GroupId?
 
-    suspend fun currentOffset(partition: PartitionIndex): PartitionOffset
-    suspend fun commitOffset(partition: PartitionIndex, offset: PartitionOffset)
+    /**
+     * @return last committed offset, or null if it is temporarily not known
+     */
+    suspend fun currentOffset(partition: PartitionIndex): PartitionOffset?
+
+    /**
+     * @return false if the offset was not committed, in this case records will be consumed again, potentially by another consumer
+     */
+    suspend fun commitOffset(partition: PartitionIndex, offset: PartitionOffset): Boolean
 }
 
 class InMemoryConsumerOffsetProvider(
@@ -29,8 +36,9 @@ class InMemoryConsumerOffsetProvider(
         return offsetsMutex.withLock { offsets[partition] } ?: PartitionOffset(-1)
     }
 
-    override suspend fun commitOffset(partition: PartitionIndex, offset: PartitionOffset) {
+    override suspend fun commitOffset(partition: PartitionIndex, offset: PartitionOffset): Boolean {
         offsetsMutex.withLock { offsets[partition] = offset }
+        return true
     }
 }
 

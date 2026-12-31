@@ -67,8 +67,9 @@ class KafkaCluster(
     }
 
     suspend fun close() {
-        transport.close()
+        // background jobs must be stopped first, otherwise they can fail trying to use an already closed connection
         coroutineScope.cancel()
+        transport.close()
     }
 }
 
