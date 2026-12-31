@@ -1,16 +1,16 @@
 [versions]
-kotlin = "2.4.0"
-kotest = "6.0.3"
-ktor = "3.5.2"
+kotlin = "2.5.0"
+kotest = "6.3.0"
+ktor = "3.6.3"
 coroutines = "1.11.0"
 
 [libraries]
-kotlinx-serialization-core = { module = "org.jetbrains.kotlinx:kotlinx-serialization-core", version = "1.11.0" }
-kotlinx-io-core = { module = "org.jetbrains.kotlinx:kotlinx-io-core", version = "0.9.0" }
+kotlinx-serialization-core = { module = "org.jetbrains.kotlinx:kotlinx-serialization-core", version = "1.13.0" }
+kotlinx-io-core = { module = "org.jetbrains.kotlinx:kotlinx-io-core", version = "0.9.3" }
 kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
-kotlinx-datetime = { module = "org.jetbrains.kotlinx:kotlinx-datetime", version = "0.8.0" }
-kotlinx-browser = { module = "org.jetbrains.kotlinx:kotlinx-browser", version = "0.5.0" }
-kotlin-logging = { module = "io.github.oshai:kotlin-logging", version = "8.0.4" }
+kotlinx-datetime = { module = "org.jetbrains.kotlinx:kotlinx-datetime", version = "0.9.1" }
+kotlinx-browser = { module = "org.jetbrains.kotlinx:kotlinx-browser", version = "0.6.1" }
+kotlin-logging = { module = "io.github.oshai:kotlin-logging", version = "8.0.7" }
 
 # networking
 ktor-network = { module = "io.ktor:ktor-network", version.ref = "ktor" }
@@ -22,9 +22,9 @@ kotlin-reflect = { module = "org.jetbrains.kotlin:kotlin-reflect", version.ref =
 kotest-assertions-core = { module = "io.kotest:kotest-assertions-core", version.ref = "kotest" }
 
 kafka-clients = { module = "org.apache.kafka:kafka-clients", version = "4.4.0" }
-logback-classic = { module = "ch.qos.logback:logback-classic", version = "1.6.5" }
-slf4j-api = { module = "org.slf4j:slf4j-api", version = "2.0.18" }
-testcontainers-kafka = { module = "org.testcontainers:kafka", version = "1.21.4" }
+logback-classic = { module = "ch.qos.logback:logback-classic", version = "1.6.10" }
+slf4j-api = { module = "org.slf4j:slf4j-api", version = "2.0.20" }
+testcontainers-kafka = { module = "org.testcontainers:testcontainers-kafka", version = "2.0.5" }
 
 [plugins]
 kotlin-multiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }
@@ -32,6 +32,6 @@ kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", versi
 kotlin-allopen = { id = "org.jetbrains.kotlin.plugin.allopen", version.ref = "kotlin" }
 detekt = { id = "io.gitlab.arturbosch.detekt", version = "1.23.8" }
 kotest-multiplatform = { id = "io.kotest.multiplatform", version.ref = "kotest" }
-mokkery = { id = "dev.mokkery", version = "3.4.1" }
-maven-central-publish = { id = "com.vanniktech.maven.publish", version = "0.36.0" }
-dokka = { id = "org.jetbrains.dokka", version = "2.2.0" }
+mokkery = { id = "dev.mokkery", version = "3.7.0" }
+maven-central-publish = { id = "com.vanniktech.maven.publish", version = "0.37.0" }
+dokka = { id = "org.jetbrains.dokka", version = "2.3.1" }
