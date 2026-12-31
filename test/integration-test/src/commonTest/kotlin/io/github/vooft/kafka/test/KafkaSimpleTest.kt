@@ -4,7 +4,8 @@ import io.github.vooft.kafka.KafkaDockerComposeConfig
 import io.github.vooft.kafka.cluster.KafkaCluster
 import io.github.vooft.kafka.common.types.KafkaTopic
 import io.github.vooft.kafka.producer.send
-import kotlinx.coroutines.delay
+import io.github.vooft.kafka.transport.common.ErrorCode
+import io.kotest.matchers.shouldBe
 import kotlinx.io.readString
 import runIntegrationTest
 import kotlin.test.Test
@@ -23,16 +24,9 @@ class KafkaSimpleTest {
             println("creating producer")
             val producer = cluster.createProducer(topic)
 
-            println("send dummy values")
-            repeat(10) {
-                val value = (0 - it).toString()
-                producer.send(value, value)
-                delay(50)
-            }
-
             println("sending values")
             values.forEach {
-                producer.send(it, it)
+                producer.send(it, it).errorCode shouldBe ErrorCode.NO_ERROR
                 println("Sent $it")
             }
 

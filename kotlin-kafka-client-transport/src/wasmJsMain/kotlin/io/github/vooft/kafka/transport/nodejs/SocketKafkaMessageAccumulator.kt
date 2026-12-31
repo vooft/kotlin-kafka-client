@@ -3,19 +3,15 @@ package io.github.vooft.kafka.transport.nodejs
 import io.github.oshai.kotlinlogging.KotlinLogging
 import io.github.vooft.kafka.transport.nodejs.internal.Socket
 import io.github.vooft.kafka.transport.nodejs.internal.on
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.launch
 import kotlinx.io.Buffer
+import kotlinx.io.IOException
 import kotlinx.io.readByteArray
 import org.khronos.webgl.Uint8Array
 import org.khronos.webgl.get
 
-internal class SocketKafkaMessageAccumulator(
-    socket: Socket,
-    private val coroutineScope: CoroutineScope
-) {
-    private val messageBufferChannel = Channel<Buffer>()
+internal class SocketKafkaMessageAccumulator(socket: Socket) {
+    private val messageBufferChannel = Channel<Buffer>(Channel.UNLIMITED)
 
     private var currentLength = -1
     private var currentBuffer = Buffer()
@@ -24,7 +20,11 @@ internal class SocketKafkaMessageAccumulator(
         socket.on(
             onData = { consume(it) },
             onError = { logger.error(it.get()) { "NodeJS socket error" } },
-            onClose = { logger.trace { "NodeJS socket closed" } }
+            onClose = {
+                logger.trace { "NodeJS socket closed" }
+                // otherwise pending receive() would never complete
+                messageBufferChannel.close(IOException("Socket is closed"))
+            }
         )
     }
 
@@ -35,18 +35,15 @@ internal class SocketKafkaMessageAccumulator(
         currentBuffer.write(ByteArray(frame.length) { frame[it] })
         updateCurrentLength()
 
-        if (currentLength != -1 && currentBuffer.size >= currentLength) {
+        // single frame can contain several messages
+        while (currentLength != -1 && currentBuffer.size >= currentLength) {
             val message = Buffer()
             message.write(currentBuffer.readByteArray(currentLength))
-
-            coroutineScope.launch {
-                messageBufferChannel.send(message)
-            }
+            messageBufferChannel.trySend(message)
 
             currentLength = -1
+            updateCurrentLength()
         }
-
-        updateCurrentLength()
     }
 
     private fun updateCurrentLength() {
