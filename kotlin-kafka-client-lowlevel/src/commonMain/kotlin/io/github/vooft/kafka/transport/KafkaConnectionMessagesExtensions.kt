@@ -149,7 +149,7 @@ data class ProduceRecord(val key: Source?, val value: Source)
 suspend fun KafkaConnection.produce(topic: KafkaTopic, records: Map<PartitionIndex, List<ProduceRecord>>) =
     sendRequest<ProduceRequestV3, ProduceResponseV3>(
         ProduceRequestV3(
-            timeoutMs = 1000,
+            timeoutMs = 30000,
             topic = int32ListOf(
                 ProduceRequestV3.Topic(
                     topic = topic,
