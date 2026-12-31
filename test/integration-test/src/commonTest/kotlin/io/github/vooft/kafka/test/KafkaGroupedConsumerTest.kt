@@ -10,13 +10,12 @@ import io.github.vooft.kafka.producer.send
 import io.github.vooft.kafka.transport.common.ErrorCode
 import io.kotest.assertions.withClue
 import io.kotest.matchers.shouldBe
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.io.readString
 import runIntegrationTest
-import kotlin.test.AfterTest
-import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.uuid.Uuid
 
@@ -28,21 +27,8 @@ class KafkaGroupedConsumerTest {
 
     private val group = GroupId(Uuid.random().toString())
 
-    private val cluster = KafkaCluster(KafkaDockerComposeConfig.bootstrapServers)
-
-    @BeforeTest
-    fun setUp() = runIntegrationTest {
-        val producer = cluster.createProducer(topic)
-        values.forEach { producer.send(it, it).errorCode shouldBe ErrorCode.NO_ERROR }
-    }
-
-    @AfterTest
-    fun tearDown() = runIntegrationTest {
-        cluster.close()
-    }
-
     @Test
-    fun should_consume_using_2_consumers_in_a_group() = runIntegrationTest {
+    fun should_consume_using_2_consumers_in_a_group() = runGroupTest { cluster ->
         val consumer1 = cluster.createConsumer(topic, group)
         val consumer2 = cluster.createConsumer(topic, group)
 
@@ -74,7 +60,7 @@ class KafkaGroupedConsumerTest {
     }
 
     @Test
-    fun should_consume_using_2_consumers_in_a_group_with_later_joining_3rd() = runIntegrationTest {
+    fun should_consume_using_2_consumers_in_a_group_with_later_joining_3rd() = runGroupTest { cluster ->
         val consumer1 = cluster.createConsumer(topic, group)
         val consumer2 = cluster.createConsumer(topic, group)
         var consumer3: Deferred<KafkaTopicConsumer>? = null
@@ -129,6 +115,19 @@ class KafkaGroupedConsumerTest {
 
         withClue("consumed1 = $consumed1, consumed2 = $consumed2, consumed3 = $consumed3, totalRecords = $totalRecords") {
             consumed1 + consumed2 + consumed3 shouldBe totalRecords
+        }
+    }
+
+    // must not be done in BeforeTest and AfterTest, because JS doesn't wait for asynchronous ones and ignores their failures
+    private fun runGroupTest(block: suspend CoroutineScope.(KafkaCluster) -> Unit) = runIntegrationTest {
+        val cluster = KafkaCluster(KafkaDockerComposeConfig.bootstrapServers)
+        try {
+            val producer = cluster.createProducer(topic)
+            values.forEach { producer.send(it, it).errorCode shouldBe ErrorCode.NO_ERROR }
+
+            block(cluster)
+        } finally {
+            cluster.close()
         }
     }
 }
